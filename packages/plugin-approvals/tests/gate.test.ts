@@ -375,10 +375,79 @@ describe("approving", () => {
 		});
 		await settled();
 		expect((await s.host.inspect.content.get("pages", id))?.status).toBe("published");
+		expect((await request(s, id))?.status).toBe("published");
 		await edit(s, id, { content: "Iced coffee £9.99 and lemon tart" }, s.admin);
 		await settled();
 		const result = await s.host.actions.content.publish("pages", id, actor(s.admin, "mcp"));
 		expect(result.success).toBe(false);
+	});
+
+	// EmDash runs content:afterPublish after the response and only logs its failure, so a publish
+	// can go unrecorded: the page is live and its request still says "approved".
+	it("records a publish it missed instead of carrying the approval to the next save", async () => {
+		const s = await site(HELD);
+		const id = await page(s, {}, s.admin);
+		await s.host.actions.content.publish("pages", id, actor(s.admin, "mcp"));
+		const panel = await s.host.admin.loadEditorPanel("approval", "pages", id, { user: s.admin2 });
+		await s.host.admin.actEditorPanel("approval", "pages", id, "approve_publish", {
+			user: s.admin2,
+			value: buttonValue(panel, "approve_publish"),
+		});
+		await settled();
+		const published = await request(s, id);
+		expect(published?.status).toBe("published");
+		// As if the afterPublish hook had not run: approved, with "Approve and publish"'s note.
+		const unrecorded: ApprovalRequest = {
+			...published!,
+			status: "approved",
+			history: published!.history.slice(1),
+			publishing: { by: published!.approval!.by, at: published!.approval!.at, jobs: [] },
+		};
+		delete unrecorded.publishedAt;
+		await s.host.fixtures.plugin.storage("requests", `pages:${id}`, unrecorded);
+		await edit(s, id, { content: "Iced coffee £9.99 and lemon tart" }, s.admin);
+		await settled();
+		const after = await request(s, id);
+		expect(after?.status).toBe("published");
+		expect(after?.history[0]?.text).toBe("Published");
+		const result = await s.host.actions.content.publish("pages", id, actor(s.admin, "mcp"));
+		expect(result.success).toBe(false);
+		expect((await request(s, id))?.status).toBe("waiting");
+	});
+
+	it("holds an AI tool's publish of an approval recorded before 'decided' existed", async () => {
+		const s = await site(HELD);
+		const id = await page(s, {}, s.admin);
+		await s.host.actions.content.publish("pages", id, actor(s.admin, "mcp"));
+		const panel = await s.host.admin.loadEditorPanel("approval", "pages", id, { user: s.admin2 });
+		await s.host.admin.actEditorPanel("approval", "pages", id, "approve", {
+			user: s.admin2,
+			value: buttonValue(panel, "approve"),
+		});
+		const approved = await request(s, id);
+		const legacy: ApprovalRequest = { ...approved!, approval: { ...approved!.approval! } };
+		delete legacy.approval!.decided;
+		await s.host.fixtures.plugin.storage("requests", `pages:${id}`, legacy);
+		const result = await s.host.actions.content.publish("pages", id, actor(s.admin, "mcp"));
+		expect(result.success).toBe(false);
+		// A person's publish of that approved version still goes through.
+		const person = await s.host.actions.content.publish("pages", id, actor(s.admin2));
+		expect(person.success).toBe(true);
+	});
+
+	it("still lets a writer publish an approved page an admin changed afterwards", async () => {
+		const s = await site(HELD);
+		const id = await page(s);
+		await s.host.actions.content.publish("pages", id, actor(s.editor));
+		const panel = await s.host.admin.loadEditorPanel("approval", "pages", id, { user: s.admin });
+		await s.host.admin.actEditorPanel("approval", "pages", id, "approve", {
+			user: s.admin,
+			value: buttonValue(panel, "approve"),
+		});
+		await edit(s, id, { content: "Iced coffee £3.40 and lemon tart" }, s.admin);
+		await settled();
+		const result = await s.host.actions.content.publish("pages", id, actor(s.editor));
+		expect(result.success).toBe(true);
 	});
 
 	it("nobody approves their own request", async () => {
@@ -500,6 +569,27 @@ describe("scheduled publishing", () => {
 		const id = await page(s, {}, s.admin);
 		const when = new Date(Date.now() + 60_000).toISOString();
 		const scheduled = await s.host.actions.content.schedule("pages", id, when, actor(s.admin));
+		expect(scheduled.success).toBe(true);
+		s.host.scheduled.setTime(new Date(Date.now() + 120_000));
+		const run = await s.host.scheduled.run();
+		expect(run.published).toEqual([{ collection: "pages", id }]);
+		expect(await s.host.inspect.scheduledPolicyRejections()).toHaveLength(0);
+	});
+
+	it("publishes an admin's scheduled post when they changed it after someone approved it", async () => {
+		const s = await site(HELD);
+		const id = await page(s);
+		await s.host.actions.content.publish("pages", id, actor(s.editor));
+		const panel = await s.host.admin.loadEditorPanel("approval", "pages", id, { user: s.admin });
+		await s.host.admin.actEditorPanel("approval", "pages", id, "approve", {
+			user: s.admin,
+			value: buttonValue(panel, "approve"),
+		});
+		await edit(s, id, { content: "Iced coffee £3.40 and lemon tart" }, s.admin2);
+		await settled();
+		expect((await request(s, id))?.status).toBe("approved");
+		const when = new Date(Date.now() + 60_000).toISOString();
+		const scheduled = await s.host.actions.content.schedule("pages", id, when, actor(s.admin2));
 		expect(scheduled.success).toBe(true);
 		s.host.scheduled.setTime(new Date(Date.now() + 120_000));
 		const run = await s.host.scheduled.run();

@@ -242,7 +242,13 @@ async function clearForSchedule(
 		const store = requests(ctx);
 		const key = requestKey(event.collection, id);
 		const existing = await store.get(key);
-		if (existing?.status === "approved" && existing.approval?.fingerprint === version) return;
+		// Recorded again unless someone decided on this version: the scheduled run asks for that.
+		if (
+			existing?.status === "approved" &&
+			existing.approval?.fingerprint === version &&
+			existing.approval.decided === version
+		)
+			return;
 		const user = await ctx.users?.get(actor.id).catch(() => null);
 		const by = { id: actor.id, name: personName(user) };
 		const now = new Date().toISOString();
