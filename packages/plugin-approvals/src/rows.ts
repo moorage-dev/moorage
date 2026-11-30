@@ -381,7 +381,13 @@ export async function decideRows(
 				title,
 				status: "approved",
 				fingerprint: draft.fingerprint,
-				approval: { by, at: now, fingerprint: draft.fingerprint, versionId },
+				approval: {
+					by,
+					at: now,
+					fingerprint: draft.fingerprint,
+					decided: draft.fingerprint,
+					versionId,
+				},
 			};
 			addHistory(approved, now, `${by.name} approved`);
 			const set: Partial<ApprovalRequest> = {

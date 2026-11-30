@@ -258,7 +258,7 @@ async function clearForSchedule(
 			wants: "schedule",
 			fingerprint: version,
 			fields: fieldHashes(data),
-			approval: { by, at: now, fingerprint: version, versionId: "" },
+			approval: { by, at: now, fingerprint: version, decided: version, versionId: "" },
 			history: existing?.history ?? [],
 			updatedAt: now,
 		};
@@ -311,8 +311,18 @@ export async function gate(
 		const key = requestKey(event.collection, id);
 		const existing = await store.get(key);
 
-		// Approved, and this is exactly the version that was approved.
-		if (existing?.status === "approved" && existing.approval?.fingerprint === version) return;
+		// Approved, and this is exactly the version that was approved. For an AI tool's publish
+		// (and, while AI work is held, a scheduled run) it must be the version a person decided
+		// on: an approval carried forward by a save of someone who needs no approval does not
+		// count, because EmDash (1.6.0) does not say whether a save came from an AI tool, so that
+		// save may have been the AI tool's own.
+		const decidedOnly = ai || (event.origin.source === "scheduler" && config.ai);
+		if (
+			existing?.status === "approved" &&
+			existing.approval?.fingerprint === version &&
+			(!decidedOnly || existing.approval.decided === version)
+		)
+			return;
 
 		const now = new Date().toISOString();
 		// The same version already waiting keeps its request as it is: no content type to read.

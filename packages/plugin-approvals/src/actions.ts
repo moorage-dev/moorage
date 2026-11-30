@@ -227,6 +227,7 @@ export async function approve(
 			by,
 			at: now,
 			fingerprint: draft.fingerprint,
+			decided: draft.fingerprint,
 			versionId,
 			...(options.override !== undefined ? { override: options.override.trim() } : {}),
 		},

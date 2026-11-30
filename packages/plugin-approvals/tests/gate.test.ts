@@ -321,6 +321,66 @@ describe("approving", () => {
 		);
 	});
 
+	// EmDash 1.6.0's MCP `content_update` saves with `actor: { id, role }` and no `source`
+	// (packages/core/src/mcp/server.ts, the content_update tool: `const actor = { id: userId,
+	// role: userRole }`), so content:afterSave cannot tell an AI tool's save from an admin's own.
+	// The publish that follows does say "mcp".
+	it("holds an AI tool's publish of an approved page it changed afterwards, under an admin's key", async () => {
+		const s = await site(HELD);
+		const id = await page(s, {}, s.admin);
+		const first = await s.host.actions.content.publish("pages", id, actor(s.admin, "mcp"));
+		expect(first.success).toBe(false);
+		const panel = await s.host.admin.loadEditorPanel("approval", "pages", id, { user: s.admin2 });
+		await s.host.admin.actEditorPanel("approval", "pages", id, "approve", {
+			user: s.admin2,
+			value: buttonValue(panel, "approve"),
+		});
+		expect((await request(s, id))?.status).toBe("approved");
+		// The AI tool changes one plain text field, exactly as EmDash's MCP server saves it.
+		await edit(s, id, { content: "Iced coffee £9.99 and lemon tart" }, s.admin);
+		await settled();
+		// The save looks like the admin's own, so the approval follows it (by design for people).
+		expect((await request(s, id))?.history[0]?.text).toBe(
+			"Changed by Ellen Marsh; no approval needed",
+		);
+		const result = await s.host.actions.content.publish("pages", id, actor(s.admin, "mcp"));
+		expect(result.success).toBe(false);
+		expect((await s.host.inspect.content.get("pages", id))?.status).toBe("draft");
+	});
+
+	it("holds an AI tool's schedule of an approved page it changed afterwards, under an admin's key", async () => {
+		const s = await site(HELD);
+		const id = await page(s, {}, s.admin);
+		await s.host.actions.content.publish("pages", id, actor(s.admin, "mcp"));
+		const panel = await s.host.admin.loadEditorPanel("approval", "pages", id, { user: s.admin2 });
+		await s.host.admin.actEditorPanel("approval", "pages", id, "approve", {
+			user: s.admin2,
+			value: buttonValue(panel, "approve"),
+		});
+		await edit(s, id, { content: "Iced coffee £9.99 and lemon tart" }, s.admin);
+		await settled();
+		const when = new Date(Date.now() + 60_000).toISOString();
+		const scheduled = await s.host.actions.content.schedule("pages", id, when, actor(s.admin, "mcp"));
+		expect(scheduled.success).toBe(false);
+	});
+
+	it("holds an AI tool's publish of a live page changed after its approved version went live", async () => {
+		const s = await site(HELD);
+		const id = await page(s, {}, s.admin);
+		await s.host.actions.content.publish("pages", id, actor(s.admin, "mcp"));
+		const panel = await s.host.admin.loadEditorPanel("approval", "pages", id, { user: s.admin2 });
+		await s.host.admin.actEditorPanel("approval", "pages", id, "approve_publish", {
+			user: s.admin2,
+			value: buttonValue(panel, "approve_publish"),
+		});
+		await settled();
+		expect((await s.host.inspect.content.get("pages", id))?.status).toBe("published");
+		await edit(s, id, { content: "Iced coffee £9.99 and lemon tart" }, s.admin);
+		await settled();
+		const result = await s.host.actions.content.publish("pages", id, actor(s.admin, "mcp"));
+		expect(result.success).toBe(false);
+	});
+
 	it("nobody approves their own request", async () => {
 		const s = await site({ ...HELD, preset: "me" });
 		const id = await page(s, {}, s.admin);
