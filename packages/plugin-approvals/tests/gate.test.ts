@@ -360,7 +360,12 @@ describe("approving", () => {
 		await edit(s, id, { content: "Iced coffee £9.99 and lemon tart" }, s.admin);
 		await settled();
 		const when = new Date(Date.now() + 60_000).toISOString();
-		const scheduled = await s.host.actions.content.schedule("pages", id, when, actor(s.admin, "mcp"));
+		const scheduled = await s.host.actions.content.schedule(
+			"pages",
+			id,
+			when,
+			actor(s.admin, "mcp"),
+		);
 		expect(scheduled.success).toBe(false);
 	});
 
@@ -569,6 +574,26 @@ describe("scheduled publishing", () => {
 		const id = await page(s, {}, s.admin);
 		const when = new Date(Date.now() + 60_000).toISOString();
 		const scheduled = await s.host.actions.content.schedule("pages", id, when, actor(s.admin));
+		expect(scheduled.success).toBe(true);
+		s.host.scheduled.setTime(new Date(Date.now() + 120_000));
+		const run = await s.host.scheduled.run();
+		expect(run.published).toEqual([{ collection: "pages", id }]);
+		expect(await s.host.inspect.scheduledPolicyRejections()).toHaveLength(0);
+	});
+
+	it("publishes a writer's scheduled post that an admin changed after someone approved it", async () => {
+		const s = await site(HELD);
+		const id = await page(s);
+		await s.host.actions.content.publish("pages", id, actor(s.editor));
+		const panel = await s.host.admin.loadEditorPanel("approval", "pages", id, { user: s.admin });
+		await s.host.admin.actEditorPanel("approval", "pages", id, "approve", {
+			user: s.admin,
+			value: buttonValue(panel, "approve"),
+		});
+		await edit(s, id, { content: "Iced coffee £3.40 and lemon tart" }, s.admin2);
+		await settled();
+		const when = new Date(Date.now() + 60_000).toISOString();
+		const scheduled = await s.host.actions.content.schedule("pages", id, when, actor(s.editor));
 		expect(scheduled.success).toBe(true);
 		s.host.scheduled.setTime(new Date(Date.now() + 120_000));
 		const run = await s.host.scheduled.run();

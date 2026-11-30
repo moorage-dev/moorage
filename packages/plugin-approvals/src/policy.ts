@@ -327,8 +327,27 @@ export async function gate(
 			existing?.status === "approved" &&
 			existing.approval?.fingerprint === version &&
 			(!decidedOnly || existing.approval.decided === version)
-		)
+		) {
+			// A person schedules a version the approval was carried to: they decided on it, so its
+			// scheduled run goes through, as their Publish would now. Never blocks the schedule.
+			if (
+				wants === "schedule" &&
+				event.origin.source !== "scheduler" &&
+				existing.approval.decided !== version
+			) {
+				await store
+					.updateIf(key, {
+						where: { status: "approved", updatedAt: existing.updatedAt },
+						set: { approval: { ...existing.approval, decided: version } },
+					})
+					.catch((error: unknown) =>
+						ctx.log.warn("could not record a schedule of an approved page", {
+							error: String(error),
+						}),
+					);
+			}
 			return;
+		}
 
 		const now = new Date().toISOString();
 		// The same version already waiting keeps its request as it is: no content type to read.
