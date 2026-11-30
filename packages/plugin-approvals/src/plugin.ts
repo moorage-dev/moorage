@@ -43,7 +43,7 @@ import {
 	type ApprovalRequest,
 } from "./requests.js";
 import { CRON_TIMEOUT_MS, RUN_TASK, runLane } from "./runs.js";
-import { changedFields, fieldHashes } from "./text.js";
+import { changedFields, fieldHashes, fingerprint } from "./text.js";
 
 /**
  * Time limits for the hooks that do real work. EmDash gives a hook 5 seconds unless it says
@@ -79,8 +79,10 @@ async function afterSave(
 	if (!id) return;
 	const store = requests(ctx);
 	const key = requestKey(collection, id);
-	const request = await store.get(key);
+	const stored = await store.getVersioned(key);
+	const request = stored?.value ?? null;
 	if (
+		stored &&
 		request?.status === "approved" &&
 		request.approval &&
 		actor &&
@@ -89,12 +91,31 @@ async function afterSave(
 	) {
 		// Someone who needs no approval (an admin under "Others need my OK") changed an
 		// approved page: their own change needs no new approval, so the approval follows it.
+		// EmDash (1.6.0) sends no `source` with an AI tool's save through MCP, so this may be an
+		// AI tool on an admin's key: the gate then still holds that tool's publish (`decided`).
 		const config = await loadConfig(ctx);
 		if (!config || isHeldRole(config.preset, actor.role)) return;
 		const draft = await readDraft(ctx, collection, id);
 		if (!draft || draft.fingerprint === request.approval.fingerprint) return;
-		const user = await ctx.users?.get(actor.id).catch(() => null);
 		const now = new Date().toISOString();
+		// The approved version is already live: its publish went unrecorded (content:afterPublish
+		// runs after the response and may not finish). Record it, and carry nothing forward.
+		if (
+			draft.live &&
+			(await fingerprint(draft.live.data, draft.item.slug)) === request.approval.fingerprint
+		) {
+			const published: ApprovalRequest = {
+				...request,
+				status: "published",
+				publishedAt: now,
+				approval: { ...request.approval, published: true },
+			};
+			delete published.publishing;
+			addHistory(published, now, "Published");
+			await store.compareAndSet(key, stored.revision, published);
+			return;
+		}
+		const user = await ctx.users?.get(actor.id).catch(() => null);
 		const updated: ApprovalRequest = {
 			...request,
 			fingerprint: draft.fingerprint,
@@ -102,7 +123,8 @@ async function afterSave(
 			approval: { ...request.approval, fingerprint: draft.fingerprint },
 		};
 		addHistory(updated, now, `Changed by ${personName(user)}; no approval needed`);
-		await store.put(key, updated);
+		// Only over the request as read: a publish recorded meanwhile stands.
+		await store.compareAndSet(key, stored.revision, updated);
 		return;
 	}
 	if (request?.status !== "waiting") return;

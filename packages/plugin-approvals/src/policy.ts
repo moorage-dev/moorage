@@ -242,7 +242,13 @@ async function clearForSchedule(
 		const store = requests(ctx);
 		const key = requestKey(event.collection, id);
 		const existing = await store.get(key);
-		if (existing?.status === "approved" && existing.approval?.fingerprint === version) return;
+		// Recorded again unless someone decided on this version: the scheduled run asks for that.
+		if (
+			existing?.status === "approved" &&
+			existing.approval?.fingerprint === version &&
+			existing.approval.decided === version
+		)
+			return;
 		const user = await ctx.users?.get(actor.id).catch(() => null);
 		const by = { id: actor.id, name: personName(user) };
 		const now = new Date().toISOString();
@@ -258,7 +264,7 @@ async function clearForSchedule(
 			wants: "schedule",
 			fingerprint: version,
 			fields: fieldHashes(data),
-			approval: { by, at: now, fingerprint: version, versionId: "" },
+			approval: { by, at: now, fingerprint: version, decided: version, versionId: "" },
 			history: existing?.history ?? [],
 			updatedAt: now,
 		};
@@ -311,8 +317,37 @@ export async function gate(
 		const key = requestKey(event.collection, id);
 		const existing = await store.get(key);
 
-		// Approved, and this is exactly the version that was approved.
-		if (existing?.status === "approved" && existing.approval?.fingerprint === version) return;
+		// Approved, and this is exactly the version that was approved. For an AI tool's publish
+		// (and, while AI work is held, a scheduled run) it must be the version a person decided
+		// on: an approval carried forward by a save of someone who needs no approval does not
+		// count, because EmDash (1.6.0) does not say whether a save came from an AI tool, so that
+		// save may have been the AI tool's own.
+		const decidedOnly = ai || (event.origin.source === "scheduler" && config.ai);
+		if (
+			existing?.status === "approved" &&
+			existing.approval?.fingerprint === version &&
+			(!decidedOnly || existing.approval.decided === version)
+		) {
+			// A person schedules a version the approval was carried to: they decided on it, so its
+			// scheduled run goes through, as their Publish would now. Never blocks the schedule.
+			if (
+				wants === "schedule" &&
+				event.origin.source !== "scheduler" &&
+				existing.approval.decided !== version
+			) {
+				await store
+					.updateIf(key, {
+						where: { status: "approved", updatedAt: existing.updatedAt },
+						set: { approval: { ...existing.approval, decided: version } },
+					})
+					.catch((error: unknown) =>
+						ctx.log.warn("could not record a schedule of an approved page", {
+							error: String(error),
+						}),
+					);
+			}
+			return;
+		}
 
 		const now = new Date().toISOString();
 		// The same version already waiting keeps its request as it is: no content type to read.

@@ -33,6 +33,12 @@ export interface Approval {
 	by: Person;
 	at: string;
 	fingerprint: string;
+	/**
+	 * The version someone actually decided on (approved, or scheduled needing no approval).
+	 * `fingerprint` may move on after that, when someone who needs no approval saves the page;
+	 * this never does. Missing on approvals from releases up to 0.6.0.
+	 */
+	decided?: string;
 	/** Storage id of the text copy in `versions`. */
 	versionId: string;
 	/** "Approve without review": the reason given. */
