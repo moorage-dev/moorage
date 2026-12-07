@@ -289,7 +289,9 @@ describe("content hooks (each save, publish, unpublish, restore, delete)", () =>
 		const before = await records(runtime, ids);
 		await runtime.actions.content.update("pages", id, { data: { title, body: LONG_TEXT } });
 		await runtime.actions.content.publish("pages", id);
-		await new Promise((resolve) => setTimeout(resolve, 200));
+		// The edit's save and publish hooks must end before the records go back: on a slow machine
+		// a fixed wait let their last calls run into the measured save.
+		await runtime.waitForDeferredTasks();
 		for (const [index, recordId] of ids.entries())
 			await runtime.fixtures.plugin.storage("entries", `pages:${recordId}`, before[index]);
 	}
