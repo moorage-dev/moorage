@@ -118,7 +118,12 @@ export function isRefusedHost(outcome: Outcome): boolean {
 	return /internal host|not allowed to fetch|private|localhost/i.test(outcome.error ?? "");
 }
 
-const DEAD_DOMAIN = /ENOTFOUND|EAI_AGAIN|getaddrinfo|DNS|name not resolved|could not resolve/i;
+/**
+ * No such site. From EmDash 1.8 the host looks the name up before the request and refuses a
+ * name with no address: "Hostname resolved to no addresses" (core egress/validate.ts).
+ */
+const DEAD_DOMAIN =
+	/ENOTFOUND|EAI_AGAIN|getaddrinfo|DNS|name not resolved|could not resolve|resolved to no addresses/i;
 
 export type Verdict =
 	| { kind: "ok" }

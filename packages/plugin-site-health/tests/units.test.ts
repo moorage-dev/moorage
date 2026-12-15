@@ -152,6 +152,38 @@ describe("what an answer means", () => {
 		["server trouble", { status: 503 }, "server"],
 		["timeout", { timedOut: true }, "unknown:timeout"],
 		["no such site", { error: "getaddrinfo ENOTFOUND gone.example" }, "dead"],
+		[
+			"no such site, checked by the host first (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "gone.example": Hostname resolved to no addresses',
+			},
+			"dead",
+		],
+		[
+			"name lookup failed (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "gone.example": Could not resolve hostname: DoH A lookup failed: rcode=3',
+			},
+			"dead",
+		],
+		[
+			"private address refused by the host (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "intranet.example": Hostname resolves to a non-public IP address',
+			},
+			"unknown:error",
+		],
+		[
+			"internal host refused by the host",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "printer.local": URLs targeting internal hosts are not allowed',
+			},
+			"unknown:error",
+		],
 		["other failure", { error: "connection reset" }, "unknown:error"],
 		["moved", { status: 301, location: "https://flour.example/rye-flour" }, "moved"],
 	];
