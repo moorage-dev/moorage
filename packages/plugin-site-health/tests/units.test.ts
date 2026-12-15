@@ -5,7 +5,14 @@ import { describe, expect, it } from "vitest";
 
 import { details, emailStatus, rowText, when } from "../src/admin.js";
 import { parseRecipients } from "../src/alerts.js";
-import { afterExternal, afterOwnPage, afterOwnPath, verdict, type Outcome } from "../src/check.js";
+import {
+	afterExternal,
+	afterOwnPage,
+	afterOwnPath,
+	isRefusedHost,
+	verdict,
+	type Outcome,
+} from "../src/check.js";
 import { searchRow, sitemapAnswers } from "../src/checklist.js";
 import { entryPath, linksInData, scanHtml } from "../src/extract.js";
 import { describe as words, foundOn, type LinkRow } from "../src/model.js";
@@ -185,6 +192,41 @@ describe("what an answer means", () => {
 			"unknown:error",
 		],
 		["other failure", { error: "connection reset" }, "unknown:error"],
+		["name lookup failed on Cloudflare", { error: "DNS lookup failed." }, "dead"],
+		[
+			"no such site, Node's lookup retried",
+			{ error: "getaddrinfo EAI_AGAIN gone.example" },
+			"dead",
+		],
+		[
+			"a host with dns in its name refused for another reason (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "dnsimple.com": Hostname resolves to a non-public IP address',
+			},
+			"unknown:error",
+		],
+		[
+			"a host with dns in its name, connection refused",
+			{
+				error:
+					"request to https://opendns.example/ failed, reason: connect ECONNREFUSED 203.0.113.7:443",
+			},
+			"unknown:error",
+		],
+		[
+			"a host with dns in its name, unquoted",
+			{ error: "connection reset by any-dns-provider.example" },
+			"unknown:error",
+		],
+		[
+			"wildcard DNS service refused by the host (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "10.0.0.1.nip.io": URLs targeting wildcard DNS services are not allowed',
+			},
+			"unknown:error",
+		],
 		["moved", { status: 301, location: "https://flour.example/rye-flour" }, "moved"],
 	];
 	for (const [name, outcome, expected] of cases) {
@@ -193,6 +235,24 @@ describe("what an answer means", () => {
 			expect(result.kind === "unknown" ? `unknown:${result.reason}` : result.kind).toBe(expected);
 		});
 	}
+
+	it("knows when the host refused a private address, whatever the site is called", () => {
+		const refused = (error: string) => isRefusedHost({ error });
+		expect(
+			refused(
+				'Plugin "site-health": blocked fetch to "intranet.example": Hostname resolves to a non-public IP address',
+			),
+		).toBe(true);
+		expect(
+			refused(
+				'Plugin "site-health": blocked fetch to "printer.local": URLs targeting internal hosts are not allowed',
+			),
+		).toBe(true);
+		expect(
+			refused('Plugin "site-health": blocked fetch to "private-bank.example": connection reset'),
+		).toBe(false);
+		expect(refused("connection reset")).toBe(false);
+	});
 
 	it("asks again with GET when HEAD is refused", () => {
 		expect(verdict("https://a.example/", { status: 405 }, "HEAD").kind).toBe("retry");
