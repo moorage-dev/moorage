@@ -194,9 +194,59 @@ describe("what an answer means", () => {
 		["other failure", { error: "connection reset" }, "unknown:error"],
 		["name lookup failed on Cloudflare", { error: "DNS lookup failed." }, "dead"],
 		[
-			"no such site, Node's lookup retried",
+			"a lookup that failed for a moment (Node's EAI_AGAIN)",
 			{ error: "getaddrinfo EAI_AGAIN gone.example" },
-			"dead",
+			"unknown:error",
+		],
+		["no such site, plain wording", { error: "Could not resolve host: gone.example" }, "dead"],
+		["no such site, name not resolved", { error: "name not resolved" }, "dead"],
+		[
+			"lookup service failed for a moment: SERVFAIL (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "flour.example": Could not resolve hostname: DoH A lookup failed: rcode=2',
+			},
+			"unknown:error",
+		],
+		[
+			"lookup refused by the name server: REFUSED (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "flour.example": Could not resolve hostname: DoH AAAA lookup failed: rcode=5',
+			},
+			"unknown:error",
+		],
+		[
+			"lookup service answered with an error page (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "flour.example": Could not resolve hostname: DoH lookup failed: 500',
+			},
+			"unknown:error",
+		],
+		[
+			"lookup service sent an unreadable answer (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "flour.example": Could not resolve hostname: DoH response missing Status field',
+			},
+			"unknown:error",
+		],
+		[
+			"lookup service too slow (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "flour.example": Could not resolve hostname: This operation was aborted',
+			},
+			"unknown:error",
+		],
+		[
+			"system lookup failed for a moment (EmDash 1.8 on Node)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "flour.example": Could not resolve hostname: getaddrinfo EAI_AGAIN flour.example',
+			},
+			"unknown:error",
 		],
 		[
 			"a host with dns in its name refused for another reason (EmDash 1.8)",

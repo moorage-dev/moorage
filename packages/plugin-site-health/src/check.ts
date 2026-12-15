@@ -141,11 +141,24 @@ export function isRefusedHost(outcome: Outcome): boolean {
  * Tested on the reason only, and never when the host refused the address by rule.
  */
 const DEAD_DOMAIN =
-	/ENOTFOUND|EAI_AGAIN|getaddrinfo|\bDNS\b|name not resolved|could not resolve|resolved to no addresses/i;
+	/ENOTFOUND|getaddrinfo|\bDNS\b|name not resolved|could not resolve|resolved to no addresses/i;
+
+/**
+ * EmDash 1.8 words every failure of its own lookup "Could not resolve hostname: <cause>"
+ * ("DoH A lookup failed: rcode=2", "DoH lookup failed: 500", a timeout). Only rcode 3
+ * (NXDOMAIN) says the name does not exist; anything else is the lookup failing for a moment,
+ * and so is Node's EAI_AGAIN. Those are checked again at the next scan.
+ */
+const HOST_LOOKUP_FAILED = /could not resolve hostname:/i;
+const NO_SUCH_NAME = /rcode=3\b/;
+const LOOKUP_FAILED_FOR_NOW = /EAI_AGAIN/;
 
 function isDeadDomain(error: string): boolean {
 	const reason = failureReason(error);
-	return !REFUSED_HOST.test(reason) && DEAD_DOMAIN.test(reason);
+	if (REFUSED_HOST.test(reason)) return false;
+	if (HOST_LOOKUP_FAILED.test(reason)) return NO_SUCH_NAME.test(reason);
+	if (LOOKUP_FAILED_FOR_NOW.test(reason)) return false;
+	return DEAD_DOMAIN.test(reason);
 }
 
 export type Verdict =
