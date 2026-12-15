@@ -288,6 +288,27 @@ describe("who is asked", () => {
 		expect(requested()).toHaveLength(3);
 	});
 
+	it("waits for an idle browser for at most two seconds before loading the tools", async () => {
+		country("US");
+		vi.useFakeTimers({ toFake: ["setTimeout"] });
+		// A browser that never becomes idle: the callback runs only when its time limit passes.
+		const idle = vi.fn((run: () => void, options?: { timeout?: number }) => {
+			if (options?.timeout !== undefined) setTimeout(run, options.timeout);
+		});
+		vi.stubGlobal("requestIdleCallback", idle);
+		try {
+			boot(settings());
+			for (let turn = 0; turn < 5; turn++) await vi.advanceTimersByTimeAsync(0);
+			expect(idle).toHaveBeenCalledTimes(1);
+			expect(idle.mock.calls[0]?.[1]).toEqual({ timeout: 2000 });
+			expect(requested()).toEqual([]);
+			await vi.advanceTimersByTimeAsync(2000);
+			expect(requested()).toHaveLength(3);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
 	it("asks when the country lookup fails and the time zone is European", async () => {
 		vi.stubGlobal(
 			"fetch",

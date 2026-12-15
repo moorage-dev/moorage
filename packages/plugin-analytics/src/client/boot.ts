@@ -41,7 +41,7 @@ interface Globals {
 	TiktokAnalyticsObject?: string;
 	ttq?: unknown[] & Record<string, unknown>;
 	disableHubSpotCookieBanner?: boolean;
-	requestIdleCallback?: (run: () => void) => void;
+	requestIdleCallback?: (run: () => void, options?: { timeout: number }) => void;
 }
 
 /** Where the visitor's country is remembered, as `DE.20374` (code, then the day it was learned). */
@@ -584,9 +584,10 @@ export function boot(c: ClientConfig): void {
 			});
 		}
 		const go = () => apply(state.a, state.m);
-		// Visitors who are not asked get their tags when the browser is idle.
+		// Visitors who are not asked get their tags when the browser is idle, or after two seconds
+		// on a page that keeps it busy.
 		if (saved || state.ask || !w.requestIdleCallback) go();
-		else w.requestIdleCallback(go);
+		else w.requestIdleCallback(go, { timeout: 2000 });
 	};
 
 	const start = () => {
