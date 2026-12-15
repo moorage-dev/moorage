@@ -5,7 +5,14 @@ import { describe, expect, it } from "vitest";
 
 import { details, emailStatus, rowText, when } from "../src/admin.js";
 import { parseRecipients } from "../src/alerts.js";
-import { afterExternal, afterOwnPage, afterOwnPath, verdict, type Outcome } from "../src/check.js";
+import {
+	afterExternal,
+	afterOwnPage,
+	afterOwnPath,
+	isRefusedHost,
+	verdict,
+	type Outcome,
+} from "../src/check.js";
 import { searchRow, sitemapAnswers } from "../src/checklist.js";
 import { entryPath, linksInData, scanHtml } from "../src/extract.js";
 import { describe as words, foundOn, type LinkRow } from "../src/model.js";
@@ -152,7 +159,124 @@ describe("what an answer means", () => {
 		["server trouble", { status: 503 }, "server"],
 		["timeout", { timedOut: true }, "unknown:timeout"],
 		["no such site", { error: "getaddrinfo ENOTFOUND gone.example" }, "dead"],
+		[
+			"no such site, checked by the host first (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "gone.example": Hostname resolved to no addresses',
+			},
+			"dead",
+		],
+		[
+			"name lookup failed (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "gone.example": Could not resolve hostname: DoH A lookup failed: rcode=3',
+			},
+			"dead",
+		],
+		[
+			"private address refused by the host (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "intranet.example": Hostname resolves to a non-public IP address',
+			},
+			"unknown:error",
+		],
+		[
+			"internal host refused by the host",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "printer.local": URLs targeting internal hosts are not allowed',
+			},
+			"unknown:error",
+		],
 		["other failure", { error: "connection reset" }, "unknown:error"],
+		["name lookup failed on Cloudflare", { error: "DNS lookup failed." }, "dead"],
+		[
+			"a lookup that failed for a moment (Node's EAI_AGAIN)",
+			{ error: "getaddrinfo EAI_AGAIN gone.example" },
+			"unknown:error",
+		],
+		["no such site, plain wording", { error: "Could not resolve host: gone.example" }, "dead"],
+		["no such site, name not resolved", { error: "name not resolved" }, "dead"],
+		[
+			"lookup service failed for a moment: SERVFAIL (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "flour.example": Could not resolve hostname: DoH A lookup failed: rcode=2',
+			},
+			"unknown:error",
+		],
+		[
+			"lookup refused by the name server: REFUSED (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "flour.example": Could not resolve hostname: DoH AAAA lookup failed: rcode=5',
+			},
+			"unknown:error",
+		],
+		[
+			"lookup service answered with an error page (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "flour.example": Could not resolve hostname: DoH lookup failed: 500',
+			},
+			"unknown:error",
+		],
+		[
+			"lookup service sent an unreadable answer (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "flour.example": Could not resolve hostname: DoH response missing Status field',
+			},
+			"unknown:error",
+		],
+		[
+			"lookup service too slow (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "flour.example": Could not resolve hostname: This operation was aborted',
+			},
+			"unknown:error",
+		],
+		[
+			"system lookup failed for a moment (EmDash 1.8 on Node)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "flour.example": Could not resolve hostname: getaddrinfo EAI_AGAIN flour.example',
+			},
+			"unknown:error",
+		],
+		[
+			"a host with dns in its name refused for another reason (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "dnsimple.com": Hostname resolves to a non-public IP address',
+			},
+			"unknown:error",
+		],
+		[
+			"a host with dns in its name, connection refused",
+			{
+				error:
+					"request to https://opendns.example/ failed, reason: connect ECONNREFUSED 203.0.113.7:443",
+			},
+			"unknown:error",
+		],
+		[
+			"a host with dns in its name, unquoted",
+			{ error: "connection reset by any-dns-provider.example" },
+			"unknown:error",
+		],
+		[
+			"wildcard DNS service refused by the host (EmDash 1.8)",
+			{
+				error:
+					'Plugin "site-health": blocked fetch to "10.0.0.1.nip.io": URLs targeting wildcard DNS services are not allowed',
+			},
+			"unknown:error",
+		],
 		["moved", { status: 301, location: "https://flour.example/rye-flour" }, "moved"],
 	];
 	for (const [name, outcome, expected] of cases) {
@@ -161,6 +285,24 @@ describe("what an answer means", () => {
 			expect(result.kind === "unknown" ? `unknown:${result.reason}` : result.kind).toBe(expected);
 		});
 	}
+
+	it("knows when the host refused a private address, whatever the site is called", () => {
+		const refused = (error: string) => isRefusedHost({ error });
+		expect(
+			refused(
+				'Plugin "site-health": blocked fetch to "intranet.example": Hostname resolves to a non-public IP address',
+			),
+		).toBe(true);
+		expect(
+			refused(
+				'Plugin "site-health": blocked fetch to "printer.local": URLs targeting internal hosts are not allowed',
+			),
+		).toBe(true);
+		expect(
+			refused('Plugin "site-health": blocked fetch to "private-bank.example": connection reset'),
+		).toBe(false);
+		expect(refused("connection reset")).toBe(false);
+	});
 
 	it("asks again with GET when HEAD is refused", () => {
 		expect(verdict("https://a.example/", { status: 405 }, "HEAD").kind).toBe("retry");

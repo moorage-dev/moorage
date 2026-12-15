@@ -113,12 +113,53 @@ export function isTooBig(outcome: Outcome): boolean {
 	return /body exceeds the \d+ byte limit/i.test(outcome.error ?? "");
 }
 
-/** EmDash refuses plugin requests to localhost and private addresses. */
-export function isRefusedHost(outcome: Outcome): boolean {
-	return /internal host|not allowed to fetch|private|localhost/i.test(outcome.error ?? "");
+/**
+ * The reason in a failure message, without the addresses and host names it quotes, so a site
+ * called "dnsimple.com" or "private-bank.example" never reads as a reason. From EmDash 1.8
+ * the message names the host: `Plugin "<id>": blocked fetch to "<host>": <reason>`.
+ */
+function failureReason(error: string): string {
+	return error
+		.replace(/[a-z][a-z0-9+.-]*:\/\/\S+/gi, " ")
+		.replace(/"[^"]*"/g, " ")
+		.replace(/[\w-]+(?:\.[\w-]+)+/g, " ");
 }
 
-const DEAD_DOMAIN = /ENOTFOUND|EAI_AGAIN|getaddrinfo|DNS|name not resolved|could not resolve/i;
+/**
+ * EmDash refuses plugin requests to localhost, private addresses and wildcard DNS services
+ * ("... are not allowed", "Hostname resolves to a non-public IP address"): a rule, not a fault.
+ */
+const REFUSED_HOST = /internal host|not allowed|non-public|private|localhost/i;
+
+export function isRefusedHost(outcome: Outcome): boolean {
+	return REFUSED_HOST.test(failureReason(outcome.error ?? ""));
+}
+
+/**
+ * No such site. From EmDash 1.8 the host looks the name up before the request and refuses a
+ * name with no address: "Hostname resolved to no addresses" (core egress/validate.ts).
+ * Tested on the reason only, and never when the host refused the address by rule.
+ */
+const DEAD_DOMAIN =
+	/ENOTFOUND|getaddrinfo|\bDNS\b|name not resolved|could not resolve|resolved to no addresses/i;
+
+/**
+ * EmDash 1.8 words every failure of its own lookup "Could not resolve hostname: <cause>"
+ * ("DoH A lookup failed: rcode=2", "DoH lookup failed: 500", a timeout). Only rcode 3
+ * (NXDOMAIN) says the name does not exist; anything else is the lookup failing for a moment,
+ * and so is Node's EAI_AGAIN. Those are checked again at the next scan.
+ */
+const HOST_LOOKUP_FAILED = /could not resolve hostname:/i;
+const NO_SUCH_NAME = /rcode=3\b/;
+const LOOKUP_FAILED_FOR_NOW = /EAI_AGAIN/;
+
+function isDeadDomain(error: string): boolean {
+	const reason = failureReason(error);
+	if (REFUSED_HOST.test(reason)) return false;
+	if (HOST_LOOKUP_FAILED.test(reason)) return NO_SUCH_NAME.test(reason);
+	if (LOOKUP_FAILED_FOR_NOW.test(reason)) return false;
+	return DEAD_DOMAIN.test(reason);
+}
 
 export type Verdict =
 	| { kind: "ok" }
@@ -143,7 +184,7 @@ function sameAddress(a: string, b: string): boolean {
 export function verdict(url: string, outcome: Outcome, method: "GET" | "HEAD"): Verdict {
 	if (outcome.timedOut) return { kind: "unknown", reason: "timeout" };
 	if (outcome.error !== undefined) {
-		if (DEAD_DOMAIN.test(outcome.error)) return { kind: "dead" };
+		if (isDeadDomain(outcome.error)) return { kind: "dead" };
 		return { kind: "unknown", reason: "error" };
 	}
 	const status = outcome.status ?? 0;
