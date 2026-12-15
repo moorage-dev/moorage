@@ -617,18 +617,17 @@ test.describe("a visitor who is not asked", () => {
 		await editor.addLocatorHandler(welcome, async () => {
 			await welcome.getByRole("button", { name: "Get Started" }).click();
 		});
-		await editor
-			.getByRole("button", { name: "Add Custom Link" })
-			.first()
-			.click({ timeout: 60_000 });
-		const dialog = editor.getByRole("dialog", { name: "Add Custom Link" });
-		await dialog.getByLabel("Label").fill("Cookie settings");
-		const url = dialog.getByLabel("URL");
-		// The admin says /#cookie-settings: EmDash's menu editor up to 1.4 refuses a link that starts
+		// EmDash 1.8's menu editor: Add items, the source Custom link, a label and a link.
+		await editor.getByRole("button", { name: "Add items" }).first().click({ timeout: 60_000 });
+		const dialog = editor.getByRole("dialog", { name: "Add items" });
+		await dialog.getByRole("combobox", { name: "Source" }).click();
+		await editor.getByRole("option", { name: "Custom link" }).click();
+		// The admin says /#cookie-settings: EmDash's menu editor up to 1.4 refused a link that starts
 		// with # (1.5 takes it, and the plugin opens the choices for either).
-		await url.fill("/#cookie-settings");
-		expect(await url.evaluate((input: HTMLInputElement) => input.validity.valid)).toBe(true);
-		await dialog.getByRole("button", { name: "Add", exact: true }).click();
+		await dialog.getByPlaceholder("Search your site, or enter a URL").fill("/#cookie-settings");
+		await dialog.getByLabel("Label").fill("Cookie settings");
+		await dialog.getByRole("button", { name: "Add 1 item" }).click();
+		await expect(dialog.getByText(/Enter a URL|Enter a path/)).toHaveCount(0);
 		await expect(dialog).toBeHidden();
 		await editor.close();
 		const menu = (await (

@@ -260,7 +260,7 @@ test("one-click connect: approved in EmDash, the form is connected and a form se
 		),
 	).toBeVisible({ timeout: 60_000 });
 	await expect(
-		page.getByRole("heading", { name: `${FORM_NAME} → orders@acme.test` }),
+		page.getByRole("heading", { name: `${FORM_NAME} → orders@acme.test`, exact: true }),
 	).toBeVisible();
 	await expect(page.getByText(/Not sending yet: Lead test is connected/)).toBeVisible();
 	if (shots) await shot(page, `${shots}/connect-done.png`, 1280);

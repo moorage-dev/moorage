@@ -23,6 +23,7 @@ const render = (fake: FakeContext, query = "") =>
 				description: null,
 				canonical: null,
 				image: null,
+				preview: false,
 			},
 		},
 		fake.ctx,
