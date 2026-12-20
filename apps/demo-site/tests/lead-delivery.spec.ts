@@ -139,7 +139,7 @@ test("New delivery: a form by its short name, an inbox, a test, then Connect thi
 	await expect(page.getByRole("radio", { name: /^Email: an inbox, or several/ })).toBeChecked();
 	await page.getByRole("button", { name: "Continue" }).click();
 
-	await expect(page.getByRole("heading", { name: `${FORM} → Email` })).toBeVisible({
+	await expect(page.getByRole("heading", { name: `${FORM} → Email`, exact: true })).toBeVisible({
 		timeout: 30_000,
 	});
 	await expect(page.getByRole("textbox", { name: /Name \(only admins see it\)/ })).toHaveValue(
@@ -165,7 +165,9 @@ test("New delivery: a form by its short name, an inbox, a test, then Connect thi
 	await expect(page.getByRole("link", { name: "Open the approval page" })).toHaveCount(0);
 	await expect(page.getByRole("button", { name: "I have done this" })).toBeVisible();
 	await page.getByRole("button", { name: "Skip for now" }).click();
-	await expect(page.getByRole("heading", { name: `${FORM} → 2 inboxes` })).toBeVisible();
+	await expect(
+		page.getByRole("heading", { name: `${FORM} → 2 inboxes`, exact: true }),
+	).toBeVisible();
 	await expect(page.getByText(`Not sending yet: ${FORM} is not connected`)).toBeVisible();
 	await expect(page.getByRole("button", { name: "Connect this form" })).toBeVisible();
 	await expect(
@@ -341,7 +343,9 @@ test("a delivery's page: two checks, repeats and spam, Edit, and the delete warn
 	await row(page, /lead-test → 2 inboxes · Email/)
 		.getByRole("button", { name: "Open" })
 		.click();
-	await expect(page.getByRole("heading", { name: `${FORM} → 2 inboxes` })).toBeVisible();
+	await expect(
+		page.getByRole("heading", { name: `${FORM} → 2 inboxes`, exact: true }),
+	).toBeVisible();
 	await expect(
 		page.getByText("Email to orders@acme.test, anna@acme.test · from Lead test · On"),
 	).toBeVisible();
@@ -385,9 +389,11 @@ test("a HubSpot delivery: the paste is read, its form's fields are matched, and 
 	await expect(page.getByRole("combobox", { name: "Which form?" })).toContainText("Lead test");
 	await page.getByRole("radio", { name: /^HubSpot: each enquiry becomes/ }).click();
 	await page.getByRole("button", { name: "Continue" }).click();
-	await expect(page.getByRole("heading", { name: "Lead test → HubSpot" })).toBeVisible({
-		timeout: 30_000,
-	});
+	await expect(page.getByRole("heading", { name: "Lead test → HubSpot", exact: true })).toBeVisible(
+		{
+			timeout: 30_000,
+		},
+	);
 	await page
 		.getByRole("textbox", { name: /Your HubSpot form's share link or embed code/ })
 		.fill(
@@ -399,7 +405,9 @@ test("a HubSpot delivery: the paste is read, its form's fields are matched, and 
 	await expect(page.getByRole("switch", { name: /Send a test to HubSpot now/ })).not.toBeChecked();
 	await page.getByRole("button", { name: "Save", exact: true }).click();
 	await expect(page.getByText(/Found HubSpot account 4410287/)).toBeVisible({ timeout: 30_000 });
-	await expect(page.getByRole("heading", { name: "Lead test → HubSpot" })).toBeVisible();
+	await expect(
+		page.getByRole("heading", { name: "Lead test → HubSpot", exact: true }),
+	).toBeVisible();
 	// Off, so nothing is ever sent to HubSpot from these tests.
 	await page.getByRole("button", { name: "Turn off" }).click();
 	await expect(page.getByText("Turned off: nothing is sent until you turn it on")).toBeVisible({
@@ -475,7 +483,9 @@ test("on a phone the status and the buttons of every row stay on screen", async 
 	await delivery(page, /^lead-test → 2 inboxes/)
 		.getByRole("button", { name: "Open" })
 		.click();
-	await expect(page.getByRole("heading", { name: `${FORM} → 2 inboxes` })).toBeVisible();
+	await expect(
+		page.getByRole("heading", { name: `${FORM} → 2 inboxes`, exact: true }),
+	).toBeVisible();
 	await allInside();
 	await phone.close();
 });

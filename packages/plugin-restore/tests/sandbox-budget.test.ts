@@ -58,10 +58,10 @@ let site: Site | undefined;
 proto.httpFetch = function (this: { ctx: { props: Record<string, unknown> } }, ...args: unknown[]) {
 	if (!site) return bridgeHttpFetch.apply(this, args);
 	// The same bridge method, minus the harness's transport: it then fetches with globalThis.fetch.
-	const self = Object.create(this, {
-		ctx: { value: { ...this.ctx, props: { ...this.ctx.props, httpFetchKey: undefined } } },
-	}) as unknown;
-	return bridgeHttpFetch.apply(self, args);
+	// The bridge itself stays the receiver (from EmDash 1.8 its methods use private fields, which a
+	// stand-in object lacks), so its context is swapped for one without the transport's key.
+	this.ctx = { ...this.ctx, props: { ...this.ctx.props, httpFetchKey: undefined } };
+	return bridgeHttpFetch.apply(this, args);
 };
 
 const workerFetch = globalThis.fetch;

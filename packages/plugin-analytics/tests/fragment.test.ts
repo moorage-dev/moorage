@@ -55,6 +55,7 @@ function event(path: string, query = ""): PageFragmentEvent {
 			description: null,
 			canonical: null,
 			image: null,
+			preview: false,
 		},
 	};
 }

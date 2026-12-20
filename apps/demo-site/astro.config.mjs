@@ -12,6 +12,7 @@ import icon from "astro-iconset";
 import { defineConfig, fontProviders } from "astro/config";
 import emdash, { local } from "emdash/astro";
 import { sqlite } from "emdash/db";
+import { createFetchHostTransport, setDefaultHostTransport } from "emdash/internal/egress/testing";
 
 import { fakeChat } from "./fake-chat.mjs";
 import { parseSelfAlias, selfAlias } from "./self-alias.mjs";
@@ -42,6 +43,11 @@ const alias = parseSelfAlias(process.env.DEMO_SITE_SELF_ALIAS);
 selfAlias(process.env.DEMO_SITE_SELF_ALIAS);
 // Test fixture, off by default: Slack and Discord webhooks answered here (see fake-chat.mjs).
 fakeChat(process.env.DEMO_SITE_FAKE_CHAT);
+// The fixtures above answer from this process's fetch. From EmDash 1.8, plugin requests on Node
+// connect straight to the checked address and skip globalThis.fetch, so they would reach the real
+// network instead. This sends them through fetch again, as on Workers; it drops the address pinning
+// for the demo site only.
+setDefaultHostTransport(createFetchHostTransport());
 // The same for Content Approval (DEMO_SITE_APPROVALS=in-process).
 const approvalsInProcess = inProcess("DEMO_SITE_APPROVALS");
 // The same for Lead Delivery (DEMO_SITE_LEAD_DELIVERY=in-process).

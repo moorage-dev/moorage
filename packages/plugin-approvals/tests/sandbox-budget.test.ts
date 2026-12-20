@@ -186,14 +186,16 @@ async function edit(s: Site, id: string, data: Record<string, unknown>, by: User
 
 async function page(s: Site, by: User = s.editor, title = DATA.title): Promise<string> {
 	const created = await s.host.actions.content.create("pages", {
-		data: { ...DATA, title },
+		data: { ...DATA, title, content: "" },
 		slug: title.toLowerCase().replace(/\s+/g, "-"),
 		authorId: by.id,
 		actor: { id: by.id, role: by.role },
 	});
 	if (!created.success) throw new Error(created.error.message);
 	const id = created.data.item.id;
-	// Saved once more, as a writer does: the page now has a draft revision.
+	// Saved once more with the text filled in, as a writer does: the page now has a draft
+	// revision. The save must change something: from EmDash 1.8 a save that changes nothing
+	// makes no revision.
 	await edit(s, id, { ...DATA, title }, by);
 	const item = await s.host.inspect.content.get("pages", id);
 	if (!item?.draftRevisionId) throw new Error("expected a draft revision");
