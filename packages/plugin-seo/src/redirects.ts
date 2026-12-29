@@ -68,6 +68,10 @@ const PLACEHOLDER = /\[(?:\.\.\.)?\w+\]/;
 export const FILE_NOTE =
 	"Redirects from addresses ending in a file type, like .pdf or .html, work on EmDash 1.6.0 and later.";
 
+/** Shown with redirects for everything under a folder, which EmDash does not apply to files. */
+export const FOLDER_NOTE =
+	"A redirect for everything under a folder does not cover files in it, like PDFs or images. Add each old file on its own.";
+
 /** Split one CSV or tab-separated line, honouring double-quoted cells. */
 function splitLine(line: string, delimiter: string): string[] {
 	const cells: string[] = [];
@@ -185,6 +189,11 @@ export function isFileAddress(value: string): boolean {
 	return "path" in source && FILE_PATH.test(source.path);
 }
 
+/** Whether an old address, as stored, is everything under a folder. */
+export function isFolderAddress(source: string): boolean {
+	return /\/\[\.\.\.\w+\]$/.test(source);
+}
+
 /**
  * A new address written the way the site writes its own: with a closing slash
  * on a site whose addresses have one, so a visitor arrives in one step. Never
@@ -212,19 +221,25 @@ function siteHost(address: string): string | undefined {
 }
 
 const REGEX_META = /[\\^$.*+?()[\]{}|]/;
+// Plain characters and escaped punctuation only, so the regex names one address. Not \d, \w
+// and the like, an escaped backslash, or \[ and \], which EmDash would read as a placeholder.
+const ESCAPED_LITERAL = /^(?:[^\\^$.*+?()[\]{}|]|\\(?:[^\w\s\\[\]]|_))+$/;
 
 /**
  * Turn a WordPress regex redirect into an EmDash pattern, only for the two
  * shapes that are safe to translate: an exact path, and "everything under a
- * folder". Anything else is left for a person.
+ * folder". Anything else is left for a person. An exact path with escaped
+ * characters needs its beginning, ^ or a slash: "\.html$" is the end of many.
  */
 function translateRegex(source: string, target: string): { source: string; target: string } | null {
 	let body = source.trim();
 	if (body.startsWith("^")) body = body.slice(1);
-	if (body.endsWith("$")) body = body.slice(0, -1);
-	if (body.endsWith("/?")) body = body.slice(0, -2);
+	body = body.replace(/(?<!\\)\$$/, "").replace(/\\?\/\?$/, "");
 
 	if (!REGEX_META.test(body)) return { source: body, target };
+	if (/^(?:\^|\\?\/)/.test(source.trim()) && ESCAPED_LITERAL.test(body)) {
+		return { source: body.replace(/\\(.)/g, "$1"), target };
+	}
 
 	const folder = /^(\/[^\\^$.*+?()[\]{}|]*\/)\(\.\*\)$/.exec(body);
 	if (folder && !/\$[2-9]/.test(target)) {

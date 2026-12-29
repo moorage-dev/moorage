@@ -6,7 +6,9 @@ import type { PluginContext } from "emdash";
 import {
 	exportList,
 	FILE_NOTE,
+	FOLDER_NOTE,
 	isFileAddress,
+	isFolderAddress,
 	planImport,
 	type ExistingRedirect,
 	type ListFormat,
@@ -442,11 +444,16 @@ export async function removeOne(ctx: PluginContext, id: string): Promise<string 
 	}
 }
 
-/** What to know about the EmDash version, when a list has old addresses that are files. */
-function fileNote(rows: ReadyRow[]): Block[] {
-	return rows.some((row) => isFileAddress(row.source))
-		? [{ type: "context", text: FILE_NOTE }]
-		: [];
+/** What to know about old addresses that are files, and folders that may hold some. */
+function addressNotes(rows: ReadyRow[]): Block[] {
+	const notes: Block[] = [];
+	if (rows.some((row) => isFileAddress(row.source))) {
+		notes.push({ type: "context", text: FILE_NOTE });
+	}
+	if (rows.some((row) => isFolderAddress(row.source))) {
+		notes.push({ type: "context", text: FOLDER_NOTE });
+	}
+	return notes;
 }
 
 function importBlocks(state: ImportState | null): Block[] {
@@ -485,7 +492,7 @@ function importBlocks(state: ImportState | null): Block[] {
 						? "Nothing in this list can be added. See why below."
 						: `Read as ${FORMAT_NAMES[state.format]}. Nothing has been added yet. Existing redirects are never changed.`,
 			},
-			...fileNote(state.rows),
+			...addressNotes(state.rows),
 			{
 				type: "actions",
 				elements: [
@@ -555,7 +562,7 @@ function importBlocks(state: ImportState | null): Block[] {
 			title: `${plural(state.added, "redirect")} added from your list`,
 			description: `They are labelled "${state.group}".`,
 		},
-		...fileNote(state.rows),
+		...addressNotes(state.rows),
 		{
 			type: "actions",
 			elements: [
