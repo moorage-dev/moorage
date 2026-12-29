@@ -10,6 +10,8 @@ import { exportList, planImport } from "../src/redirects.js";
 const PAGE = "/overview";
 const FILE_NOTE =
 	"Redirects from addresses ending in a file type, like .pdf or .html, work on EmDash 1.6.0 and later.";
+const FOLDER_NOTE =
+	"A redirect for everything under a folder does not cover files in it, like PDFs or images. Add each old file on its own.";
 
 describe("reading a pasted list", () => {
 	it("reads a plain two-column list with or without a header", () => {
@@ -268,6 +270,97 @@ describe("reading a pasted list", () => {
 			{ source: "/feed.rss", destination: "", type: 410 },
 			{ source: "/menu.pdf", destination: "/menu", type: 301 },
 			{ source: "/about", destination: "/files/about.pdf", type: 301 },
+		]);
+	});
+
+	it("reads a regular expression that names exactly one address, in every export format", () => {
+		const redirection = planImport(
+			[
+				"source,target,regex,code",
+				"^/old\\.html$,/new,1,301",
+				"^/files/price\\-list\\.pdf$,/prices,1,301",
+				"/plain\\.html,/plain-page,1,301",
+				"^\\/about\\_us\\/team\\/?$,/team,1,301",
+				"^/menu\\.html/?$,/menu,1,302",
+				"/price\\$,/price,1,301",
+			].join("\n"),
+			[],
+			"",
+			"always",
+		);
+		expect(redirection.skipped).toEqual([]);
+		expect(redirection.ready).toEqual([
+			{ source: "/old.html", destination: "/new/", type: 301 },
+			{ source: "/files/price-list.pdf", destination: "/prices/", type: 301 },
+			{ source: "/plain.html", destination: "/plain-page/", type: 301 },
+			{ source: "/about_us/team", destination: "/team/", type: 301 },
+			{ source: "/menu.html", destination: "/menu/", type: 302 },
+			{ source: "/price$", destination: "/price/", type: 301 },
+		]);
+
+		// Yoast and Rank Math write addresses without the first slash.
+		const yoast = planImport("Origin,Target,Type,Format\n^old\\.html$,new,301,regex", []);
+		expect(yoast.format).toBe("yoast");
+		expect(yoast.ready).toEqual([{ source: "/old.html", destination: "/new", type: 301 }]);
+
+		const rankmath = planImport(
+			"id,source,matching,destination,type,category,status,ignore\n1,^old\\.html/?$,regex,/new,301,,active,",
+			[],
+		);
+		expect(rankmath.format).toBe("rankmath");
+		expect(rankmath.ready).toEqual([{ source: "/old.html", destination: "/new", type: 301 }]);
+	});
+
+	it("still skips a regular expression that could match more than one address", () => {
+		const patterns = [
+			"^/old.html$",
+			"^/old\\.html.*$",
+			"^/old\\.html?$",
+			"^/old\\.(html|php)$",
+			"^/old\\.html|/older\\.html$",
+			"^/old[0-9]\\.html$",
+			"^/old\\-\\d+$",
+			"^/\\w\\.html$",
+			"^/a\\sb$",
+			"^/old\\b$",
+			"^/o{2}\\.html$",
+			// A backslash, which no address has, and a bracket, which EmDash reads as a placeholder.
+			"^/old\\\\.html$",
+			"^/docs/\\[slug\\]$",
+			// The end of any address, not one address.
+			"\\.html$",
+			"-old\\.html$",
+		];
+		const plan = planImport(
+			["source,target,regex,code", ...patterns.map((item) => `"${item}",/new,1,301`)].join("\n"),
+			[],
+		);
+		expect(plan.ready).toEqual([]);
+		expect(plan.skipped.map((row) => [row.source, row.reason])).toEqual(
+			patterns.map((item) => [item, "Uses a pattern. Add it by hand under Manage > Redirects"]),
+		);
+	});
+
+	it("checks an exact regular expression like any other address", () => {
+		const plan = planImport(
+			[
+				"source,target,regex,code",
+				"^/_emdash/old\\.html$,/new,1,301",
+				"^/a\\.html$,/a.html,1,301",
+				"^/b\\.html$,/other,1,301",
+				"^/c\\?id=1$,/c,1,301",
+				"/d.html,/d,0,301",
+				"^/d\\.html$,/d,1,301",
+			].join("\n"),
+			[{ source: "/b.html", destination: "/b" }],
+		);
+		expect(plan.ready).toEqual([{ source: "/d.html", destination: "/d", type: 301 }]);
+		expect(plan.skipped.map((row) => [row.line, row.reason])).toEqual([
+			[2, "EmDash uses this address itself, so it cannot be redirected"],
+			[3, "Old and new address are the same"],
+			[4, "Conflicts with an existing redirect"],
+			[5, "Addresses with a ? are not supported"],
+			[7, "Listed twice"],
 		]);
 	});
 
@@ -662,6 +755,33 @@ describe("Redirects tab", () => {
 		});
 		expect(JSON.stringify(pages.blocks)).toContain("1 ready, 0 skipped");
 		expect(JSON.stringify(pages.blocks)).not.toContain(FILE_NOTE);
+	});
+
+	it("says a redirect for everything under a folder leaves out files, when a list has any", async () => {
+		const runtime = await start();
+		const header = "source,target,regex,code";
+		const checked = await runtime.admin.submit(PAGE, "check_redirects", {
+			list: `${header}\n^/files/(.*)$,/downloads,1,301`,
+		});
+		expect(JSON.stringify(checked.blocks)).toContain(FOLDER_NOTE);
+		expect(JSON.stringify(checked.blocks)).not.toContain(FILE_NOTE);
+		const added = await runtime.admin.act(PAGE, "add_redirects");
+		expect(JSON.stringify(added.blocks)).toContain(FOLDER_NOTE);
+
+		await runtime.admin.act(PAGE, "reset_redirects");
+		const both = await runtime.admin.submit(PAGE, "check_redirects", {
+			list: `${header}\n^/docs/(.*)$,/help,1,301\n^/docs/guide\\.pdf$,/guide,1,301`,
+		});
+		expect(JSON.stringify(both.blocks)).toContain(FOLDER_NOTE);
+		expect(JSON.stringify(both.blocks)).toContain(FILE_NOTE);
+
+		await runtime.admin.act(PAGE, "reset_redirects");
+		// A folder rule that is skipped needs no note.
+		const none = await runtime.admin.submit(PAGE, "check_redirects", {
+			list: `${header}\n/old.pdf,/new,0,301\n^/more/(.*)$,https://elsewhere.example/,1,301`,
+		});
+		expect(JSON.stringify(none.blocks)).toContain("1 ready, 1 skipped");
+		expect(JSON.stringify(none.blocks)).not.toContain(FOLDER_NOTE);
 	});
 
 	it("says it for one redirect from a file too, added or changed", async () => {
