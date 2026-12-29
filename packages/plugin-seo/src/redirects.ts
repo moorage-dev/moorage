@@ -50,13 +50,23 @@ const REASON = {
 	conflict: "Conflicts with an existing redirect",
 	loop: "Would send visitors in a circle",
 	tooMany: `Only the first ${MAX_ROWS} rows are imported at once`,
-	file: "Addresses ending in a file type, like .xml or .jpg, are not redirected by EmDash",
+	own: "EmDash uses this address itself, so it cannot be redirected",
+	filePattern:
+		"Patterns do not work for addresses ending in a file type, like .pdf. Add each old address on its own",
 } as const;
 
-// EmDash's redirect middleware passes such requests straight on as files
-// (ASSET_EXTENSION in emdash's astro/middleware/redirect.ts, 1.4.0), so a
-// redirect from one would never run.
+// What EmDash's redirect middleware takes for a file (astro/middleware/redirect.ts
+// in emdash). Up to 1.5.x it passed every such request straight on, so a redirect
+// from one never ran. From 1.6.0 it follows exact redirects from files, but still
+// no patterns, and nothing under OWN_PATHS (checked up to 1.8.0).
 const FILE_PATH = /\.\w{1,10}$/;
+const OWN_PATHS = ["/_emdash", "/_image"];
+/** A placeholder in an EmDash pattern: [name] or [...rest]. */
+const PLACEHOLDER = /\[(?:\.\.\.)?\w+\]/;
+
+/** Shown with redirects from files: EmDash does not tell a plugin which version it is. */
+export const FILE_NOTE =
+	"Redirects from addresses ending in a file type, like .pdf or .html, work on EmDash 1.6.0 and later.";
 
 /** Split one CSV or tab-separated line, honouring double-quoted cells. */
 function splitLine(line: string, delimiter: string): string[] {
@@ -167,6 +177,12 @@ function toPath(value: string): { path: string } | { reason: string } {
 	if (!path.startsWith("/")) path = `/${path}`;
 	if (path.length > 1) path = path.replace(/\/+$/, "");
 	return { path: path === "" ? "/" : path };
+}
+
+/** Whether an old address, as typed or as stored, is a file to EmDash. */
+export function isFileAddress(value: string): boolean {
+	const source = toPath(value);
+	return "path" in source && FILE_PATH.test(source.path);
 }
 
 /**
@@ -308,8 +324,14 @@ export function planImport(
 			continue;
 		}
 		if (FILE_PATH.test(source.path)) {
-			skip(REASON.file);
-			continue;
+			if (OWN_PATHS.some((prefix) => source.path.startsWith(prefix))) {
+				skip(REASON.own);
+				continue;
+			}
+			if (PLACEHOLDER.test(source.path)) {
+				skip(REASON.filePattern);
+				continue;
+			}
 		}
 
 		const terminal = type === 410 || type === 451;

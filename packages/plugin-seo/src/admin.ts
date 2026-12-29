@@ -32,6 +32,7 @@ import {
 	stopImport,
 	type ImportState,
 } from "./redirects-admin.js";
+import { FILE_NOTE, isFileAddress } from "./redirects.js";
 import {
 	FIX_ROWS,
 	readStats,
@@ -1625,28 +1626,34 @@ export async function handleAdmin(
 			toast: { type: "success", message: "Checked. Nothing has been saved yet." },
 		});
 	}
+	const withFileNote = (done: string, source: string) =>
+		isFileAddress(source) ? `${done} ${FILE_NOTE}` : done;
 	if (action === "add_redirect") {
 		const source = str(values, "source");
 		const destination = str(values, "code", "301") === "410" ? "" : str(values, "destination");
 		return redirectsChanged(
 			await addOne(ctx, source, destination, str(values, "code", "301")),
-			destination === ""
-				? `Done. ${source} now tells visitors the page was removed.`
-				: `Redirect added. ${source} now goes to ${destination}.`,
+			withFileNote(
+				destination === ""
+					? `Done. ${source} now tells visitors the page was removed.`
+					: `Redirect added. ${source} now goes to ${destination}.`,
+				source,
+			),
 		);
 	}
 	if (action.startsWith("save_redirect:")) {
 		const id = action.slice("save_redirect:".length);
 		const editing = data.redirectRows.find((row) => row.id === id);
+		const source = str(values, "source", editing?.source ?? "");
 		return redirectsChanged(
 			await updateOne(
 				ctx,
 				id,
-				str(values, "source", editing?.source ?? ""),
+				source,
 				str(values, "destination", editing?.destination ?? ""),
 				str(values, "code", String(editing?.type ?? 301)),
 			),
-			"Redirect changed.",
+			withFileNote("Redirect changed.", source),
 			editing,
 		);
 	}

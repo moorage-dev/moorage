@@ -8,6 +8,8 @@ import { removeMore, type ImportState } from "../src/redirects-admin.js";
 import { exportList, planImport } from "../src/redirects.js";
 
 const PAGE = "/overview";
+const FILE_NOTE =
+	"Redirects from addresses ending in a file type, like .pdf or .html, work on EmDash 1.6.0 and later.";
 
 describe("reading a pasted list", () => {
 	it("reads a plain two-column list with or without a header", () => {
@@ -246,26 +248,48 @@ describe("reading a pasted list", () => {
 		);
 	});
 
-	it("skips old addresses that end in a file type, which EmDash never redirects", () => {
+	it("reads old addresses that end in a file type, which EmDash redirects from 1.6.0 on", () => {
 		const plan = planImport(
 			[
-				"/sitemap_index.xml,/sitemap.xml",
-				"https://old.example/wp-content/uploads/a.jpg,/images/a",
-				"/feed.rss,/blog,410",
+				"/files/price-list.pdf,/prices",
 				"/old-page.html,/new-page",
+				"https://old.example/wp-content/uploads/a.jpg,/images/a",
+				"/feed.rss,,410",
+				"/menu.pdf/,/menu",
 				"/about,/files/about.pdf",
 			].join("\n"),
 			[],
 		);
-		// A new address may be a file; only the old one has to reach EmDash.
-		expect(plan.ready).toEqual([{ source: "/about", destination: "/files/about.pdf", type: 301 }]);
-		const reason =
-			"Addresses ending in a file type, like .xml or .jpg, are not redirected by EmDash";
+		expect(plan.skipped).toEqual([]);
+		expect(plan.ready).toEqual([
+			{ source: "/files/price-list.pdf", destination: "/prices", type: 301 },
+			{ source: "/old-page.html", destination: "/new-page", type: 301 },
+			{ source: "/wp-content/uploads/a.jpg", destination: "/images/a", type: 301 },
+			{ source: "/feed.rss", destination: "", type: 410 },
+			{ source: "/menu.pdf", destination: "/menu", type: 301 },
+			{ source: "/about", destination: "/files/about.pdf", type: 301 },
+		]);
+	});
+
+	it("skips file addresses EmDash never redirects: its own, and patterns", () => {
+		const plan = planImport(
+			[
+				"/_emdash/api/media/file/a.jpg,/a",
+				"/_image/a.png,/a",
+				"/docs/[slug]/guide.pdf,/docs/[slug]",
+				"/files/[...rest].pdf,/files",
+			].join("\n"),
+			[],
+		);
+		expect(plan.ready).toEqual([]);
+		const own = "EmDash uses this address itself, so it cannot be redirected";
+		const pattern =
+			"Patterns do not work for addresses ending in a file type, like .pdf. Add each old address on its own";
 		expect(plan.skipped.map((row) => [row.line, row.reason])).toEqual([
-			[1, reason],
-			[2, reason],
-			[3, reason],
-			[4, reason],
+			[1, own],
+			[2, own],
+			[3, pattern],
+			[4, pattern],
 		]);
 	});
 
@@ -613,13 +637,54 @@ describe("Redirects tab", () => {
 		});
 		expect(JSON.stringify(elsewhere.blocks)).toContain("Points to another website.");
 		const file = await runtime.admin.submit(PAGE, "add_redirect", {
-			source: "/sitemap_index.xml",
-			destination: "/sitemap.xml",
+			source: "/_emdash/file.pdf",
+			destination: "/file",
 		});
 		expect(JSON.stringify(file.blocks)).toContain(
-			"Addresses ending in a file type, like .xml or .jpg, are not redirected by EmDash.",
+			"EmDash uses this address itself, so it cannot be redirected.",
 		);
 		expect(await sources(runtime)).toEqual(["/a"]);
+	});
+
+	it("says which EmDash version redirects from files need, when a list has any", async () => {
+		const runtime = await start();
+		const checked = await runtime.admin.submit(PAGE, "check_redirects", {
+			list: "/old.pdf,/new\n/old-page,/new-page",
+		});
+		expect(JSON.stringify(checked.blocks)).toContain(FILE_NOTE);
+		const added = await runtime.admin.act(PAGE, "add_redirects");
+		expect(JSON.stringify(added.blocks)).toContain(FILE_NOTE);
+		expect(await sources(runtime)).toEqual(["/old-page", "/old.pdf"]);
+
+		await runtime.admin.act(PAGE, "reset_redirects");
+		const pages = await runtime.admin.submit(PAGE, "check_redirects", {
+			list: "/other-page,/files/new.pdf",
+		});
+		expect(JSON.stringify(pages.blocks)).toContain("1 ready, 0 skipped");
+		expect(JSON.stringify(pages.blocks)).not.toContain(FILE_NOTE);
+	});
+
+	it("says it for one redirect from a file too, added or changed", async () => {
+		const runtime = await start();
+		const added = await runtime.admin.submit(PAGE, "add_redirect", {
+			source: "/old.pdf/",
+			destination: "/new",
+		});
+		expect(added.toast?.message).toBe(`Redirect added. /old.pdf/ now goes to /new. ${FILE_NOTE}`);
+		const gone = await runtime.admin.submit(PAGE, "add_redirect", {
+			source: "/gone.html",
+			code: "410",
+		});
+		expect(gone.toast?.message).toBe(
+			`Done. /gone.html now tells visitors the page was removed. ${FILE_NOTE}`,
+		);
+
+		const rule = (await runtime.inspect.redirects()).find((item) => item.source === "/old.pdf");
+		await runtime.admin.act(PAGE, "edit_redirect", { value: rule?.id ?? "" });
+		const changed = await runtime.admin.submit(PAGE, `save_redirect:${rule?.id}`, {
+			destination: "/newer",
+		});
+		expect(changed.toast?.message).toBe(`Redirect changed. ${FILE_NOTE}`);
 	});
 
 	it("shows the site's redirects as a copyable list", async () => {
